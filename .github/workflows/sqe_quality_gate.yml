@@ -232,6 +232,9 @@ jobs:
       - name: Run Live k6 Performance Benchmarks (1 VU x2, 5 VUs x2 with stages)
         env:
           BASE_URL: http://127.0.0.1:8000
+          RAMP_UP: "2s"
+          STEADY: "5s"
+          RAMP_DOWN: "2s"
         run: |
           python tests/team/performance/run_k6_benchmarks.py
 

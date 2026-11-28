@@ -41,7 +41,6 @@ def seeded_records():
     lead_id = lead_res.json()["data"]["name"]
 
     deal_res = api.post("/api/resource/CRM Deal", {
-        "organization": f"A11yDealOrg_{uid}",
         "status": "Qualification",
         "deal_value": 25000.0,
     })

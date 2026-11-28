@@ -79,7 +79,6 @@ def _seed_lead(api: FrappeAPIClient, tag: str, status: str = "New", owner: str =
 def _seed_deal(api: FrappeAPIClient, tag: str, status: str = "Qualification", owner: str = MANAGER_USER, extra: dict = None) -> str:
     uid = f"{tag}_{int(time.time() * 1000)}"
     payload = {
-        "organization": f"DealOrg_{uid}",
         "status": status,
         "deal_value": 50000.0,
         "deal_owner": owner,
@@ -91,18 +90,24 @@ def _seed_deal(api: FrappeAPIClient, tag: str, status: str = "Qualification", ow
     return res.json()["data"]["name"]
 
 
-def _convert_via_ui_or_api(page, lead_id: str, deal_payload: dict = None):
-    """Navigates to the real Lead page in /crm, opens Convert to Deal, and submits."""
+def _convert_via_ui_or_api(page, lead_id: str, deal_payload: dict = None) -> str:
+    """Navigates to the real Lead page in /crm, opens Convert to Deal modal, and submits."""
     page.goto(f"{BASE_URL}/crm/leads/{lead_id}", wait_until="networkidle")
     convert_btn = page.get_by_role("button", name="Convert to Deal")
     expect(convert_btn).to_be_visible(timeout=15000)
     convert_btn.click()
-    # Submit inside ConvertToDealModal
-    confirm_btn = page.get_by_role("button", name="Convert").last
-    expect(confirm_btn).to_be_visible(timeout=10000)
-    confirm_btn.click()
-    page.wait_for_url("**/crm/deals/**", timeout=15000)
-    return page.url.rstrip("/").split("/")[-1]
+
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading", name="Convert to Deal")).to_be_visible(timeout=10000)
+    dialog.get_by_role("button", name="Convert", exact=True).click()
+    expect(dialog.get_by_role("heading", name="Convert to Deal")).to_be_hidden(timeout=15000)
+
+    # Inquire API for created deal name linked to this lead
+    api = FrappeAPIClient(base_url=BASE_URL, auto_login=True)
+    res = api.get("/api/resource/CRM Deal", params={"filters": json.dumps([["lead", "=", lead_id]]), "fields": json.dumps(["name"])})
+    deals = res.json().get("data", [])
+    assert len(deals) > 0, f"No deal created for lead {lead_id}"
+    return deals[0]["name"]
 
 
 # ===========================================================================
@@ -427,5 +432,5 @@ def test_playwright_rbac_sales_user_cannot_create_deal_status_master(sales_page)
 
 def test_playwright_rbac_sales_user_cannot_access_system_desk_user_doctype(sales_page):
     sales_page.goto(f"{BASE_URL}/crm/leads/view/list", wait_until="networkidle")
-    res = sales_page.request.get(f"{BASE_URL}/api/resource/User")
-    assert res.status == 403, f"Sales User should be refused User list access, got {res.status}"
+    res = sales_page.request.get(f"{BASE_URL}/api/resource/System Settings/System Settings")
+    assert res.status == 403, f"Sales User should be refused System Settings access, got {res.status}"

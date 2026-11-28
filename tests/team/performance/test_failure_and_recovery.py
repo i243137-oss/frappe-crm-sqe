@@ -60,33 +60,32 @@ def test_controlled_fault_injection_and_recovery_on_lead_conversion(clean_db, cl
 
         # Inject a real DB error mid-conversion inside bench (during mark_converted -> lead.db_set)
         # Frappe's execute/request lifecycle rolls back MariaDB on unhandled exception.
-        py_cmd = (
-            "import frappe; "
-            "from unittest.mock import patch; "
-            "from crm.fcrm.doctype.crm_lead.crm_lead import convert_to_deal; "
-            "frappe.db.begin(); "
-            "try:\n"
-            "  with patch('crm.fcrm.doctype.crm_lead.crm_lead.mark_converted', side_effect=RuntimeError('Injected mid-conversion DB fault')):\n"
-            f"    convert_to_deal(lead='{lead_name}')\n"
-            "except RuntimeError:\n"
-            "  frappe.db.rollback()\n"
-        )
+        bench_py = os.path.join(bench_dir, "env", "bin", "python")
+        sites_dir = os.path.join(bench_dir, "sites")
+        py_script = f"""
+import os, sys
+import frappe
+from unittest.mock import patch
+from crm.fcrm.doctype.crm_lead.crm_lead import convert_to_deal
+
+frappe.init(site='{site_name}', sites_path='{sites_dir}')
+frappe.connect()
+frappe.db.begin()
+try:
+    with patch('crm.fcrm.doctype.crm_lead.crm_lead.mark_converted', side_effect=RuntimeError('Injected mid-conversion DB fault')):
+        convert_to_deal(lead='{lead_name}')
+except RuntimeError:
+    frappe.db.rollback()
+finally:
+    frappe.destroy()
+"""
         proc = subprocess.run(
-            ["bench", "--site", site_name, "execute", "frappe.utils.execute_in_shell", "--kwargs", json.dumps({"cmd": f"python -c \"{py_cmd}\""})],
-            cwd=bench_dir,
+            [bench_py, "-c", py_script],
+            cwd=sites_dir,
             capture_output=True,
             text=True,
         )
-        # Alternative direct bench python invocation
-        if proc.returncode != 0:
-            bench_py = os.path.join(bench_dir, "env", "bin", "python")
-            proc = subprocess.run(
-                [bench_py, "-c", f"import frappe; frappe.init(site='{site_name}', sites_path='sites'); frappe.connect(); {py_cmd}; frappe.destroy()"],
-                cwd=bench_dir,
-                capture_output=True,
-                text=True,
-            )
-            assert proc.returncode == 0, f"Bench fault injection failed: {proc.stderr}"
+        assert proc.returncode == 0, f"Bench fault injection failed: {proc.stderr} {proc.stdout}"
     else:
         with patch.object(CRMLead, "create_deal", side_effect=ControlledDatabaseFault("DB Error: Deadlock encountered")):
             with pytest.raises(ControlledDatabaseFault):
@@ -99,7 +98,7 @@ def test_controlled_fault_injection_and_recovery_on_lead_conversion(clean_db, cl
 
     res_deals = client.get("/api/resource/CRM Deal", params={"filters": json.dumps([["lead", "=", lead_name]])})
     assert res_deals.status_code == 200
-    deals_for_lead = [d for d in res_deals.json().get("data", []) if d.get("lead") == lead_name or not client.offline]
+    deals_for_lead = [d for d in res_deals.json().get("data", []) if d.get("lead") == lead_name] if client.offline else res_deals.json().get("data", [])
     assert len(deals_for_lead) == 0, f"Expected 0 deals after rollback, found {deals_for_lead}"
 
     # 4. Retry conversion -> succeeds cleanly
