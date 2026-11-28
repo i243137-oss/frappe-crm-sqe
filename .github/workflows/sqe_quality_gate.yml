@@ -93,6 +93,8 @@ jobs:
   real-crm-e2e-security-perf:
     name: Real Frappe CRM (Bench + API + Playwright + a11y + k6 + ZAP)
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/frappe-bench/apps/crm
 
     services:
       mariadb:
@@ -157,6 +159,7 @@ jobs:
           bench --site test.localhost set-config developer_mode 1
           cd apps/crm/frontend && yarn install --ignore-engines && yarn build
           cd ../../.. && bench build --app crm
+          cd "$GITHUB_WORKSPACE" && ln -sf frappe-bench/apps/crm crm
 
       - name: Seed Real Frappe CRM Data
         run: |
