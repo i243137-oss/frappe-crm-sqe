@@ -115,13 +115,13 @@ jobs:
       - name: Checkout SQE Repo
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.14 & Node 20
+      - name: Set up Python 3.14 & Node 24
         uses: actions/setup-python@v5
         with:
           python-version: '3.14'
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Install System Dependencies, Bench, k6 & Lighthouse
         run: |
