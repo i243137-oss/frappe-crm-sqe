@@ -115,10 +115,10 @@ jobs:
       - name: Checkout SQE Repo
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12 & Node 20
+      - name: Set up Python 3.14 & Node 20
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -139,7 +139,7 @@ jobs:
 
       - name: Initialize Frappe Bench & Install CRM at Pinned Commit 678ed0d
         run: |
-          bench init --skip-redis-config-generation --frappe-branch develop frappe-bench
+          bench init --skip-redis-config-generation --frappe-branch version-16 frappe-bench
           cd frappe-bench
           bench set-config -g db_host 127.0.0.1
           bench set-config -g db_port 3306
