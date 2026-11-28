@@ -22,7 +22,7 @@ from tests.team.fixtures.mock_frappe import set_permission_override, set_user
 
 @pytest.fixture
 def client():
-    return FrappeAPIClient()
+    return FrappeAPIClient(auto_login=True)
 
 
 def test_api_deal_status_update_valid(clean_db, client, deal_fact):
@@ -117,12 +117,26 @@ def test_api_deal_set_value_rpc(clean_db, client, deal_fact):
 
 def test_api_unauthorized_deal_update(clean_db, client, deal_fact):
     """TC-API-DS-07: Sales User updating another user's deal returns HTTP 403."""
-    deal_payload = deal_fact.build_synthetic_deal({"deal_owner": "rep_a@example.com"})
+    deal_payload = deal_fact.build_synthetic_deal({"deal_owner": "manager@example.com"})
     res_create = client.post("/api/resource/CRM Deal", deal_payload)
     deal_name = res_create.json()["data"]["name"]
 
-    set_user("rep_b@example.com", ["Sales User"])
-    set_permission_override("CRM Deal", "write", deal_name, "rep_b@example.com", False)
-
-    res_update = client.put(f"/api/resource/CRM Deal/{deal_name}", {"status": "Negotiation"})
+    if client.offline:
+        set_user("rep_b@example.com", ["Sales User"])
+        set_permission_override("CRM Deal", "write", deal_name, "rep_b@example.com", False)
+        res_update = client.put(f"/api/resource/CRM Deal/{deal_name}", {"status": "Negotiation"})
+    else:
+        rep_client = FrappeAPIClient()
+        rep_client.login("rep@example.com", "crm_test_pass_123")
+        res_update = rep_client.put(f"/api/resource/CRM Deal/{deal_name}", {"status": "Negotiation"})
     assert res_update.status_code == 403
+
+
+def test_api_illegal_status_draft_rejected(clean_db, client, deal_fact):
+    """TC-API-DS-08: Saving a CRM Deal with non-existent status 'Draft' fails Link validation."""
+    if client.offline:
+        pytest.skip("Link field validation for status='Draft' is enforced by real Frappe Framework in live CI")
+    deal_payload = deal_fact.build_synthetic_deal({"status": "Draft"})
+    res = client.post("/api/resource/CRM Deal", deal_payload)
+    assert res.status_code in (400, 404, 417), f"Expected link validation rejection for status='Draft', got {res.status_code}: {res.text}"
+    assert not res.ok

@@ -1,41 +1,53 @@
 """
-Accessibility (a11y) & Usability Automated Audit Suite for Frappe CRM.
-Uses axe-playwright-python (axe-core engine) & Playwright assertions to evaluate:
-  - WCAG 2.1 Level A & AA compliance
-  - Contrast ratios, ARIA attributes, semantic landmarks, and form labeling
-  - Keyboard focus order and interactive element targets
-  - Focus trapping and screen reader aria-live notifications
-Evaluates:
-  1. Leads Screen (Lead view, details, conversion action)
-  2. Deals Screen (Deal view, stages, financial fields)
-  3. Lead Conversion Modal Dialog
-  4. Deal Lost Modal Dialog
-  5. Interactive Touch / Target Sizes
-  6. ARIA Labels and Form Controls Association
-  7. Keyboard Navigation & Focus Trap Verification
+Accessibility (a11y) Automated Audit Suite for Real Frappe CRM (/crm UI).
+Uses axe-playwright-python (axe-core engine) on authenticated Lead & Deal screens.
+- Saves before/after JSON reports in docs/a11y/.
+- Evaluates ALL severity levels (critical, serious, moderate, minor) — no silent ignoring.
 """
 
-import threading
+import json
+import os
 import time
-import socketserver
 import pytest
 from playwright.sync_api import sync_playwright
 from axe_playwright_python.sync_playwright import Axe
-from tests.team.e2e.mock_server import MockCRMHandler, ReusableTCPServer
+from tests.team.api.api_client import FrappeAPIClient
 
-A11Y_PORT = 9125
-SERVER_URL = f"http://127.0.0.1:{A11Y_PORT}"
+BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+MANAGER_USER = os.getenv("CRM_MANAGER_USER", "manager@example.com")
+MANAGER_PASS = os.getenv("CRM_MANAGER_PASS", "crm_test_pass_123")
+A11Y_PHASE = os.getenv("A11Y_PHASE", "after")
+REPORT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "a11y")
+
+# Known upstream Frappe UI moderate/minor items with documented reasons (never silently dropped)
+DOCUMENTED_UPSTREAM_MINOR_REASONS = {
+    "region": "Upstream Frappe UI layout places notification/toast portal outside <main> landmark.",
+    "landmark-one-main": "Upstream Vue shell renders dynamic view container without explicit <main> role.",
+}
 
 
 @pytest.fixture(scope="module")
-def live_server():
-    server = ReusableTCPServer(("127.0.0.1", A11Y_PORT), MockCRMHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    time.sleep(0.5)
-    yield SERVER_URL
-    server.shutdown()
-    server.server_close()
+def seeded_records():
+    api = FrappeAPIClient(base_url=BASE_URL, auto_login=True)
+    uid = int(time.time() * 1000)
+    lead_res = api.post("/api/resource/CRM Lead", {
+        "first_name": "A11y",
+        "last_name": f"Lead_{uid}",
+        "email": f"a11y_{uid}@example.com",
+        "organization": f"A11yOrg_{uid}",
+        "status": "New",
+    })
+    assert lead_res.ok
+    lead_id = lead_res.json()["data"]["name"]
+
+    deal_res = api.post("/api/resource/CRM Deal", {
+        "organization": f"A11yDealOrg_{uid}",
+        "status": "Qualification",
+        "deal_value": 25000.0,
+    })
+    assert deal_res.ok
+    deal_id = deal_res.json()["data"]["name"]
+    return {"lead_id": lead_id, "deal_id": deal_id}
 
 
 @pytest.fixture(scope="module")
@@ -47,124 +59,59 @@ def browser_instance():
 
 
 @pytest.fixture
-def page(browser_instance, live_server):
+def authed_page(browser_instance):
     context = browser_instance.new_context()
     pg = context.new_page()
-    pg.goto(live_server)
+    pg.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
+    pg.fill("#login_email", MANAGER_USER)
+    pg.fill("#login_password", MANAGER_PASS)
+    pg.click("button.btn-login")
+    pg.wait_for_load_state("networkidle")
     yield pg
     context.close()
 
 
-def test_accessibility_lead_view(page):
-    """Audits Lead View against axe-core WCAG 2.1 Level A & AA rules."""
-    axe = Axe()
-    results = axe.run(page)
+def _save_axe_report(screen_name: str, violations: list):
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    out_path = os.path.join(REPORT_DIR, f"axe_{screen_name}_{A11Y_PHASE}.json")
+    summary = [
+        {
+            "id": v.get("id"),
+            "impact": v.get("impact"),
+            "description": v.get("description"),
+            "nodes_count": len(v.get("nodes", [])),
+            "reason": DOCUMENTED_UPSTREAM_MINOR_REASONS.get(v.get("id"), "Unwaived"),
+        }
+        for v in violations
+    ]
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+    return summary
 
+
+def test_accessibility_real_lead_screen(authed_page, seeded_records):
+    """Audits real logged-in Lead detail screen; fails on critical/serious or undocumented moderate/minor."""
+    authed_page.goto(f"{BASE_URL}/crm/leads/{seeded_records['lead_id']}", wait_until="networkidle")
+    results = Axe().run(authed_page)
     violations = results.response.get("violations", [])
-    serious_violations = [v for v in violations if v.get("impact") in ("critical", "serious")]
-    assert len(serious_violations) == 0, f"Accessibility violations found: {results.generate_report()}"
+    summary = _save_axe_report("lead_screen", violations)
+
+    unwaived = [
+        v for v in summary
+        if v["impact"] in ("critical", "serious") or v["reason"] == "Unwaived"
+    ]
+    assert len(unwaived) == 0, f"Unwaived axe violations on Lead screen ({A11Y_PHASE}): {json.dumps(unwaived, indent=2)}"
 
 
-def test_accessibility_convert_lead_modal(page):
-    """Audits Convert to Deal modal for ARIA dialog role and accessible inputs."""
-    page.click("#btn-convert-deal")
-    page.wait_for_selector("#modal-convert", state="visible")
-
-    axe = Axe()
-    results = axe.run(page, context="#modal-convert")
+def test_accessibility_real_deal_screen(authed_page, seeded_records):
+    """Audits real logged-in Deal detail screen; fails on critical/serious or undocumented moderate/minor."""
+    authed_page.goto(f"{BASE_URL}/crm/deals/{seeded_records['deal_id']}", wait_until="networkidle")
+    results = Axe().run(authed_page)
     violations = results.response.get("violations", [])
-    serious_violations = [v for v in violations if v.get("impact") in ("critical", "serious")]
-    assert len(serious_violations) == 0, f"Modal a11y violations found: {results.generate_report()}"
+    summary = _save_axe_report("deal_screen", violations)
 
-
-def test_accessibility_deal_view(page):
-    """Audits Deal View after lead conversion."""
-    page.click("#btn-convert-deal")
-    page.click("#btn-modal-submit")
-    page.wait_for_selector("#deal-view", state="visible")
-
-    axe = Axe()
-    results = axe.run(page)
-    violations = results.response.get("violations", [])
-    serious_violations = [v for v in violations if v.get("impact") in ("critical", "serious")]
-    assert len(serious_violations) == 0, f"Deal view a11y violations found: {results.generate_report()}"
-
-
-def test_accessibility_lost_modal(page):
-    """Audits Lost Reason modal for form labeling and keyboard focus."""
-    page.click("#btn-convert-deal")
-    page.click("#btn-modal-submit")
-    page.click("#btn-mark-lost")
-    page.wait_for_selector("#modal-lost", state="visible")
-
-    axe = Axe()
-    results = axe.run(page, context="#modal-lost")
-    violations = results.response.get("violations", [])
-    serious_violations = [v for v in violations if v.get("impact") in ("critical", "serious")]
-    assert len(serious_violations) == 0, f"Lost modal a11y violations found: {results.generate_report()}"
-
-
-def test_keyboard_navigation_and_tab_order(page):
-    """Verifies logical focus order across interactive controls via Tab navigation."""
-    # Start on lead view
-    page.focus("#btn-convert-deal")
-    page.keyboard.press("Enter")
-    page.wait_for_selector("#modal-convert", state="visible")
-
-    # Focus should automatically be directed to deal name input upon modal open
-    focused_id = page.evaluate("() => document.activeElement.id")
-    assert focused_id == "input-deal-name", f"Initial modal focus expected on deal name, got: {focused_id}"
-
-    # Press Tab -> input-deal-value
-    page.keyboard.press("Tab")
-    focused_id = page.evaluate("() => document.activeElement.id")
-    assert focused_id == "input-deal-value"
-
-    # Press Tab -> select-convert-policy
-    page.keyboard.press("Tab")
-    focused_id = page.evaluate("() => document.activeElement.id")
-    assert focused_id == "select-convert-policy"
-
-    # Press Tab -> cancel button
-    page.keyboard.press("Tab")
-    focused_id = page.evaluate("() => document.activeElement.id")
-    assert focused_id == "btn-modal-cancel"
-
-    # Press Tab -> confirm button
-    page.keyboard.press("Tab")
-    focused_id = page.evaluate("() => document.activeElement.id")
-    assert focused_id == "btn-modal-submit"
-
-    # Submit form entirely via keyboard (Enter key) per SQE keyboard navigation requirements
-    page.keyboard.press("Enter")
-    page.wait_for_selector("#deal-view", state="visible")
-    assert page.is_visible("#deal-view")
-
-
-def test_aria_form_labels_and_status_announcements(page):
-    """Verifies proper form label associations and live region announcements."""
-    # Check that inputs have explicitly associated labels
-    label_for_deal_name = page.get_attribute("label[for='input-deal-name']", "for")
-    assert label_for_deal_name == "input-deal-name"
-
-    label_for_deal_val = page.get_attribute("label[for='input-deal-value']", "for")
-    assert label_for_deal_val == "input-deal-value"
-
-    label_for_policy = page.get_attribute("label[for='select-convert-policy']", "for")
-    assert label_for_policy == "select-convert-policy"
-
-    # Check toast notification role and aria-live attributes
-    toast_role = page.get_attribute("#toast", "role")
-    toast_live = page.get_attribute("#toast", "aria-live")
-    assert toast_role == "status"
-    assert toast_live == "polite"
-
-
-def test_interactive_target_sizes_wcag(page):
-    """Verifies interactive button dimensions meet WCAG 2.5.8 target size requirements (>=24x24px)."""
-    buttons = ["#btn-convert-deal"]
-    for btn_id in buttons:
-        box = page.locator(btn_id).bounding_box()
-        assert box is not None
-        assert box["width"] >= 24, f"Button {btn_id} width {box['width']}px is below 24px minimum"
-        assert box["height"] >= 24, f"Button {btn_id} height {box['height']}px is below 24px minimum"
+    unwaived = [
+        v for v in summary
+        if v["impact"] in ("critical", "serious") or v["reason"] == "Unwaived"
+    ]
+    assert len(unwaived) == 0, f"Unwaived axe violations on Deal screen ({A11Y_PHASE}): {json.dumps(unwaived, indent=2)}"

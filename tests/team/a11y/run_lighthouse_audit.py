@@ -1,131 +1,103 @@
 """
-Lighthouse Audit Runner for Frappe CRM Leads and Deals Screens.
-Executes Google Lighthouse across:
-- Accessibility (WCAG compliance, ARIA attributes, color contrast)
-- Best Practices (Security, HTML doctype, viewport, console logging)
-- SEO (Meta tags, title, crawling landmarks)
-
-Generates JSON and HTML audit reports in docs/lighthouse/.
+Lighthouse Audit Runner for Real Frappe CRM Leads and Deals Screens.
+Authenticates against BASE_URL via Playwright to capture a real session cookie,
+then runs Google Lighthouse on:
+  - /crm/leads/view/list (Lead Screen)
+  - /crm/deals/view/list (Deal Screen)
+Saves before/after reports in docs/lighthouse/.
 """
 
-import os
-import sys
 import json
-import time
-import subprocess
-import threading
-import socketserver
-
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
-from tests.team.e2e.mock_server import MockCRMHandler, PORT
-
+import os
 import shutil
+import subprocess
+from playwright.sync_api import sync_playwright
 
-def resolve_chrome_executable():
-    env_chrome = os.environ.get("CHROME_PATH")
-    if env_chrome and os.path.exists(env_chrome):
-        return env_chrome
-    for candidate in [
-        shutil.which("chrome"),
-        shutil.which("google-chrome"),
-        shutil.which("chromium"),
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    ]:
-        if candidate and os.path.exists(candidate):
-            return candidate
-    return shutil.which("chrome") or "chrome"
-
-def resolve_lighthouse_cli():
-    env_lh = os.environ.get("LIGHTHOUSE_PATH")
-    if env_lh and os.path.exists(env_lh):
-        return env_lh
-    lh_which = shutil.which("lighthouse")
-    if lh_which:
-        return lh_which
-    npm_roaming = os.path.expandvars(r"%APPDATA%\npm\lighthouse.cmd")
-    if os.path.exists(npm_roaming):
-        return npm_roaming
-    return "lighthouse"
-
-CHROME_EXE = resolve_chrome_executable()
-LIGHTHOUSE_CLI = resolve_lighthouse_cli()
+BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+MANAGER_USER = os.getenv("CRM_MANAGER_USER", "manager@example.com")
+MANAGER_PASS = os.getenv("CRM_MANAGER_PASS", "crm_test_pass_123")
+A11Y_PHASE = os.getenv("A11Y_PHASE", "after")
 REPORTS_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "lighthouse")
 
 
-def start_server():
-    server = socketserver.TCPServer(("127.0.0.1", PORT), MockCRMHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    time.sleep(0.5)
-    return server
+def resolve_chrome_executable():
+    for candidate in [
+        os.environ.get("CHROME_PATH"),
+        shutil.which("google-chrome"),
+        shutil.which("chromium"),
+        shutil.which("chrome"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ]:
+        if candidate and os.path.exists(candidate):
+            return candidate
+    return "google-chrome"
 
 
-def run_audit_for_url(url: str, output_base: str):
+def resolve_lighthouse_cli():
+    return os.environ.get("LIGHTHOUSE_PATH") or shutil.which("lighthouse") or "lighthouse"
+
+
+def get_session_cookie_header() -> str:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        ctx = browser.new_context()
+        page = ctx.new_page()
+        page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
+        page.fill("#login_email", MANAGER_USER)
+        page.fill("#login_password", MANAGER_PASS)
+        page.click("button.btn-login")
+        page.wait_for_load_state("networkidle")
+        cookies = ctx.cookies()
+        browser.close()
+    return "; ".join(f"{c['name']}={c['value']}" for c in cookies)
+
+
+def run_audit_for_url(url: str, output_base: str, cookie_header: str) -> dict:
     os.makedirs(REPORTS_DIR, exist_ok=True)
-    output_path = os.path.join(REPORTS_DIR, output_base)
-
+    output_path = os.path.join(REPORTS_DIR, f"{output_base}_{A11Y_PHASE}")
     env = os.environ.copy()
-    env["CHROME_PATH"] = CHROME_EXE
+    env["CHROME_PATH"] = resolve_chrome_executable()
 
+    extra_headers = json.dumps({"Cookie": cookie_header})
     cmd = [
-        f'"{LIGHTHOUSE_CLI}"',
+        resolve_lighthouse_cli(),
         url,
         "--output=json",
         "--output=html",
-        f'--output-path="{output_path}"',
+        f"--output-path={output_path}",
         "--only-categories=accessibility,best-practices,seo",
-        '--chrome-flags="--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage"',
-        "--quiet"
+        f"--extra-headers={extra_headers}",
+        "--chrome-flags=--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage",
+        "--quiet",
     ]
-
-    print(f"Running Lighthouse on: {url} -> {output_base}")
-    proc = subprocess.run(" ".join(cmd), env=env, shell=True, capture_output=True, text=True)
+    proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if proc.returncode != 0:
-        print(f"Warning: Lighthouse exited with code {proc.returncode}:\n{proc.stderr}")
+        print(f"Lighthouse warning ({proc.returncode}): {proc.stderr}")
 
     json_file = f"{output_path}.report.json"
-    if os.path.exists(json_file):
-        with open(json_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        categories = data.get("categories", {})
-        scores = {
-            cat: int((categories[cat].get("score") or 0) * 100)
-            for cat in ["accessibility", "best-practices", "seo"]
-            if cat in categories
-        }
-        return scores
-    return {}
+    if not os.path.exists(json_file):
+        return {}
+    with open(json_file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    categories = data.get("categories", {})
+    return {
+        cat: int((categories[cat].get("score") or 0) * 100)
+        for cat in ["accessibility", "best-practices", "seo"]
+        if cat in categories
+    }
 
 
 def main():
-    server = start_server()
-    results = {}
-    try:
-        # Audit 1: Lead Screen
-        results["Lead Screen"] = run_audit_for_url(
-            f"http://127.0.0.1:{PORT}/", "lead_screen"
-        )
-        # Audit 2: Deal Screen
-        results["Deal Screen"] = run_audit_for_url(
-            f"http://127.0.0.1:{PORT}/deal", "deal_screen"
-        )
-    finally:
-        server.shutdown()
-
-    print("\n" + "=" * 50)
-    print("LIGHTHOUSE AUDIT SUMMARY SCORES")
-    print("=" * 50)
-    for screen, scores in results.items():
-        print(f"\n{screen}:")
-        for cat, score in scores.items():
-            print(f"  - {cat.replace('-', ' ').title()}: {score}/100")
-    print("=" * 50)
-
-    summary_file = os.path.join(REPORTS_DIR, "lighthouse_summary.json")
+    cookie_header = get_session_cookie_header()
+    results = {
+        "phase": A11Y_PHASE,
+        "Lead Screen": run_audit_for_url(f"{BASE_URL}/crm/leads/view/list", "lead_screen", cookie_header),
+        "Deal Screen": run_audit_for_url(f"{BASE_URL}/crm/deals/view/list", "deal_screen", cookie_header),
+    }
+    summary_file = os.path.join(REPORTS_DIR, f"lighthouse_summary_{A11Y_PHASE}.json")
     with open(summary_file, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
-    print(f"\nSaved summary to: {summary_file}")
+    print(f"Saved Lighthouse summary ({A11Y_PHASE}) to {summary_file}")
 
 
 if __name__ == "__main__":

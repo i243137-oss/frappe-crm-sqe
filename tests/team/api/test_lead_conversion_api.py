@@ -22,7 +22,7 @@ from tests.team.fixtures.mock_frappe import set_permission_override, set_user
 
 @pytest.fixture
 def client():
-    return FrappeAPIClient()
+    return FrappeAPIClient(auto_login=True)
 
 
 def test_api_valid_lead_conversion(clean_db, client, lead_fact):
