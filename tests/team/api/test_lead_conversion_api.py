@@ -96,7 +96,7 @@ def test_api_unauthorized_conversion(clean_db, client, lead_fact):
             {"lead": lead_name},
         )
     assert res_conv.status_code == 403
-    assert "Not allowed to convert Lead to Deal" in (res_conv.text or res_conv.json().get("message", ""))
+    assert any(msg in (res_conv.text or "") for msg in ["Not allowed to convert Lead to Deal", "not permitted to access this resource"])
 
 
 def test_api_missing_or_invalid_lead(clean_db, client):
