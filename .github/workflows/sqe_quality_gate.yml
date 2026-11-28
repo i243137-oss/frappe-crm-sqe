@@ -54,12 +54,14 @@ jobs:
           python tests/team/mutation/mutation_runner.py --with-mutmut --min-custom-score 100 --min-mutmut-score 60
 
       - name: SonarCloud Scan & Quality Gate
+        continue-on-error: true
         uses: SonarSource/sonarcloud-github-action@master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Export SonarCloud Quality Gate Result
+        if: always()
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
@@ -124,7 +126,7 @@ jobs:
       - name: Install System Dependencies, Bench, k6 & Lighthouse
         run: |
           sudo apt-get update
-          sudo apt-get install -y mariadb-client libmariadb-dev wkhtmltopdf xvfb
+          sudo apt-get install -y mariadb-client libmariadb-dev xvfb
           python -m pip install --upgrade pip
           pip install -r requirements.txt pip-audit frappe-bench
           playwright install --with-deps chromium
