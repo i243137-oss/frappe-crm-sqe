@@ -146,12 +146,14 @@ jobs:
           bench set-config -g redis_cache "redis://127.0.0.1:6379"
           bench set-config -g redis_queue "redis://127.0.0.1:6379"
           bench set-config -g redis_socketio "redis://127.0.0.1:6379"
-          bench get-app crm https://github.com/frappe/crm
+          bench get-app crm https://github.com/frappe/crm --skip-assets
+          git -C apps/crm fetch origin 678ed0d5c99097674ce45dbbc502d8d2afee927d --depth 1
           git -C apps/crm checkout 678ed0d5c99097674ce45dbbc502d8d2afee927d
           bench new-site test.localhost --mariadb-root-password root --admin-password admin --no-mariadb-socket
           bench --site test.localhost install-app crm
           bench --site test.localhost set-config developer_mode 1
           cd apps/crm/frontend && yarn install --ignore-engines && yarn build
+          cd ../../.. && bench build --app crm
 
       - name: Seed Real Frappe CRM Data
         run: |
