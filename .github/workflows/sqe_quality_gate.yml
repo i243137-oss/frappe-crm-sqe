@@ -160,10 +160,9 @@ jobs:
 
       - name: Seed Real Frappe CRM Data
         run: |
-          mkdir -p logs
-          cd frappe-bench
-          mkdir -p logs
-          FRAPPE_BENCH_ROOT="$(pwd)" FRAPPE_SITE=test.localhost FRAPPE_SITES_PATH="$(pwd)/sites" ./env/bin/python ../tests/team/scripts/seed_crm.py
+          cd frappe-bench/sites
+          mkdir -p test.localhost/logs ../logs
+          FRAPPE_BENCH_ROOT="$(dirname "$(pwd)")" FRAPPE_SITE=test.localhost ../env/bin/python ../../tests/team/scripts/seed_crm.py
 
       - name: Mandatory pip-audit (Bench) & npm audit (CRM Frontend)
         run: |

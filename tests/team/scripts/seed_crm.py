@@ -105,14 +105,20 @@ if __name__ == "__main__":
     site = os.getenv("FRAPPE_SITE", "test.localhost")
     sites_path = os.getenv("FRAPPE_SITES_PATH", "sites")
 
-    # Ensure logs directories exist across bench and workspace so Frappe logger does not crash
-    for d in ["logs", os.path.join(sites_path, "..", "logs"), os.path.abspath("logs"), os.path.abspath("../logs")]:
-        try:
-            os.makedirs(d, exist_ok=True)
-        except Exception:
-            pass
+    # If running from inside frappe-bench, sites folder is "sites"
+    # If running from inside sites directory, sites folder is "."
+    if os.path.isdir("sites"):
+        sites_path = "sites"
+    elif os.path.isdir(site):
+        sites_path = "."
 
     frappe.init(site=site, sites_path=sites_path)
+
+    # Ensure logs directory exists for site and bench before connect()
+    try:
+        os.makedirs(frappe.get_site_path("logs"), exist_ok=True)
+    except Exception:
+        pass
     try:
         os.makedirs(os.path.join(frappe.utils.get_bench_path(), "logs"), exist_ok=True)
     except Exception:
