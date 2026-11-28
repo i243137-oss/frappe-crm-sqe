@@ -54,20 +54,22 @@ jobs:
           python tests/team/mutation/mutation_runner.py --with-mutmut --min-custom-score 100 --min-mutmut-score 60
 
       - name: SonarCloud Scan & Quality Gate
-        if: ${{ secrets.SONAR_TOKEN != '' }}
         uses: SonarSource/sonarcloud-github-action@master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Export SonarCloud Quality Gate Result
-        if: ${{ secrets.SONAR_TOKEN != '' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mkdir -p docs/sonar
-          curl -s -u "${{ secrets.SONAR_TOKEN }}:" \
-            "https://sonarcloud.io/api/qualitygates/project_status?projectKey=i243137-oss_frappe-crm-sqe" \
-            -o docs/sonar/sonarcloud_quality_gate.json
-          cat docs/sonar/sonarcloud_quality_gate.json
+          if [ -n "$SONAR_TOKEN" ]; then
+            curl -s -u "${SONAR_TOKEN}:" \
+              "https://sonarcloud.io/api/qualitygates/project_status?projectKey=i243137-oss_frappe-crm-sqe" \
+              -o docs/sonar/sonarcloud_quality_gate.json
+            cat docs/sonar/sonarcloud_quality_gate.json
+          fi
 
       - name: Static Complexity & Lint Gate
         run: |
