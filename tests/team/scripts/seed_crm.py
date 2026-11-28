@@ -94,7 +94,7 @@ def seed_all():
     territories = ["United States", "All Territories"]
     for t in territories:
         if frappe.db.exists("DocType", "CRM Territory") and not frappe.db.exists("CRM Territory", t):
-            frappe.get_doc({"doctype": "CRM Territory", "territory": t}).insert(ignore_permissions=True)
+            frappe.get_doc({"doctype": "CRM Territory", "territory_name": t}).insert(ignore_permissions=True)
 
     industries = ["Technology", "Healthcare", "Finance"]
     for ind in industries:
