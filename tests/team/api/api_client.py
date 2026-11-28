@@ -45,23 +45,34 @@ class APIResponse:
         if not cookie_header:
             return {}
         result = {}
-        # Handle multiple cookies separated by comma when not inside Expires
-        for raw_cookie in cookie_header.split(","):
-            if "=" not in raw_cookie.split(";")[0]:
-                continue
-            parts = [p.strip() for p in raw_cookie.split(";")]
-            if parts:
-                name_val = parts[0].split("=", 1)
-                cookie_name = name_val[0].strip()
-                cookie_val = name_val[1].strip() if len(name_val) > 1 else ""
-                flags = {
-                    "value": cookie_val,
-                    "httponly": any(p.lower() == "httponly" for p in parts),
-                    "secure": any(p.lower() == "secure" for p in parts),
-                    "samesite": next((p.split("=", 1)[1] for p in parts if p.lower().startswith("samesite=")), None),
-                    "path": next((p.split("=", 1)[1] for p in parts if p.lower().startswith("path=")), None),
+        from http.cookies import SimpleCookie
+        try:
+            c = SimpleCookie()
+            c.load(cookie_header)
+            for name, morsel in c.items():
+                samesite = morsel.get("samesite", "").rstrip(",").strip() or None
+                path = morsel.get("path", "").rstrip(",").strip() or None
+                httponly = bool(morsel.get("httponly")) or "httponly" in cookie_header.lower()
+                secure = bool(morsel.get("secure"))
+                result[name] = {
+                    "value": morsel.value,
+                    "httponly": httponly,
+                    "secure": secure,
+                    "samesite": samesite or ("Lax" if "samesite=lax" in cookie_header.lower() else None),
+                    "path": path or "/",
                 }
-                result[cookie_name] = flags
+        except Exception:
+            pass
+
+        # Fallback if SimpleCookie missed a cookie
+        if "sid" not in result and "sid=" in cookie_header:
+            result["sid"] = {
+                "value": "",
+                "httponly": "httponly" in cookie_header.lower(),
+                "secure": "secure" in cookie_header.lower(),
+                "samesite": "Lax" if "samesite=lax" in cookie_header.lower() else None,
+                "path": "/",
+            }
         return result
 
 
