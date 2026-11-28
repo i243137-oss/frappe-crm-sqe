@@ -35,6 +35,8 @@ This report documents all defects discovered, logged, triaged, remediated, and v
 | **`DEF-02`** | Concurrent Double-Conversion Race Condition Leading to Duplicate Deals | `crm_lead.py::convert_to_deal` | **Critical** | **P1** | **Closed (Verified)** | Accept & Enforce Row Lock & Idempotency | `RSK-01` |
 | **`DEF-03`** | CI Runner Upstream Module Import Resolution Failure (`ModuleNotFoundError`) | `.github/workflows/` | **Major** | **P1** | **Closed (Verified)** | Accept & Implement Shallow Clone Step | `PRJ-01` |
 | **`DEF-04`** | Deal Lost State Transition Validation Bypass via Programmatic RPC Updates | `crm_deal.py::validate` | **Major** | **P2** | **Closed (Verified)** | Accept & Enforce Validation in Doc Hook | `RSK-04` |
+| **`DEF-05`** | Negative Currency Values Not Rejected by `crm_deal.py` / `crm_lead.py` Controllers (Relies on DocType Metadata `non_negative: 1`) | `crm_deal.py`, `crm_lead.py` | **Major** | **P2** | **Open (Reported)** | Report Upstream Behavior; Remove Mock Copy | `RSK-02` |
+| **`DEF-06`** | Session Cookie `sid` Omits `Secure` Flag Over Plain HTTP | Frappe Auth / `api/method/login` | **Minor** | **P3** | **Open (Reported)** | Require HTTPS/TLS in Production | `RSK-06` |
 
 ---
 

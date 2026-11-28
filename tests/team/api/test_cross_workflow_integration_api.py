@@ -14,7 +14,7 @@ from tests.team.api.api_client import FrappeAPIClient
 
 @pytest.fixture
 def client():
-    return FrappeAPIClient()
+    return FrappeAPIClient(auto_login=True)
 
 
 def test_cross_workflow_api_end_to_end_pipeline(clean_db, client, lead_fact):
