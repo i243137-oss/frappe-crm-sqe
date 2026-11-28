@@ -28,6 +28,9 @@ class APIResponse:
         self.text = text or str(json_data)
         self.headers = headers or {}
 
+    def __repr__(self) -> str:
+        return f"<APIResponse status={self.status_code} text={self.text[:300]!r}>"
+
     def json(self) -> Dict[str, Any]:
         return self._json
 
@@ -98,6 +101,9 @@ class FrappeAPIClient:
                 data={"usr": usr, "pwd": pwd},
                 timeout=10.0,
             )
+            for c in self._session.cookies:
+                if "csrf" in c.name.lower():
+                    self.headers["X-Frappe-CSRF-Token"] = c.value
             return APIResponse(res.status_code, res.json() if res.text else {}, res.text, dict(res.headers))
 
         headers = {

@@ -157,6 +157,7 @@ jobs:
           bench new-site test.localhost --mariadb-root-password root --admin-password admin --no-mariadb-socket
           bench --site test.localhost install-app crm
           bench --site test.localhost set-config developer_mode 1
+          bench --site test.localhost set-config ignore_csrf 1
           cd apps/crm/frontend && yarn install --ignore-engines && yarn build
           cd ../../.. && bench build --app crm
           cd "$GITHUB_WORKSPACE" && ln -sf frappe-bench/apps/crm crm
