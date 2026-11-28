@@ -86,6 +86,26 @@ def seed_all():
                 "lost_reason": reason,
             }).insert(ignore_permissions=True)
 
+    salutations = ["Mr", "Ms", "Mrs", "Dr"]
+    for s in salutations:
+        if frappe.db.exists("DocType", "Salutation") and not frappe.db.exists("Salutation", s):
+            frappe.get_doc({"doctype": "Salutation", "salutation": s}).insert(ignore_permissions=True)
+
+    territories = ["United States", "All Territories"]
+    for t in territories:
+        if frappe.db.exists("DocType", "CRM Territory") and not frappe.db.exists("CRM Territory", t):
+            frappe.get_doc({"doctype": "CRM Territory", "territory": t}).insert(ignore_permissions=True)
+
+    industries = ["Technology", "Healthcare", "Finance"]
+    for ind in industries:
+        if frappe.db.exists("DocType", "CRM Industry") and not frappe.db.exists("CRM Industry", ind):
+            frappe.get_doc({"doctype": "CRM Industry", "industry": ind}).insert(ignore_permissions=True)
+
+    orgs = ["Analytical Engines", "COBOL Systems", "Enigma Labs", "BVA Org", "BVA Spec Org", "Global Outreach Alliance", "National Postal Service"]
+    for org in orgs:
+        if frappe.db.exists("DocType", "CRM Organization") and not frappe.db.exists("CRM Organization", org):
+            frappe.get_doc({"doctype": "CRM Organization", "organization_name": org}).insert(ignore_permissions=True)
+
     sample_leads = [
         {"first_name": "Ada", "last_name": "Lovelace", "email": "ada@analytical.org", "organization": "Analytical Engines", "status": "New", "lead_owner": "manager@example.com"},
         {"first_name": "Grace", "last_name": "Hopper", "email": "grace@compiler.org", "organization": "COBOL Systems", "status": "Open", "lead_owner": "rep@example.com"},
