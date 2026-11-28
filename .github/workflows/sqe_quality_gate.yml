@@ -127,6 +127,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mariadb-client libmariadb-dev xvfb
+          sudo mkdir -p /etc/mysql/conf.d
+          echo -e "[client]\nskip-ssl = true" | sudo tee /etc/mysql/conf.d/skip_ssl.cnf
+          echo -e "[client]\nskip-ssl = true" >> "$HOME/.my.cnf"
           python -m pip install --upgrade pip
           pip install -r requirements.txt pip-audit
           python -m venv "$HOME/.bench-venv"
