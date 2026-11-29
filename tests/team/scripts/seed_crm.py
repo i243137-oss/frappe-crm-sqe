@@ -43,6 +43,8 @@ def seed_all():
     import frappe
 
     pwd = os.getenv("CRM_SEED_PASSWORD", "crm_test_pass_123")
+    if frappe.db.exists("DocType", "FCRM Settings"):
+        frappe.db.set_single_value("FCRM Settings", "setup_completed", 1)
     _ensure_role_user("manager@example.com", "Sales Manager", pwd, ["Sales Manager", "System Manager"])
     _ensure_role_user("rep@example.com", "Sales Rep", pwd, ["Sales User"])
     _ensure_role_user("rep_b@example.com", "Sales Rep B", pwd, ["Sales User"])
