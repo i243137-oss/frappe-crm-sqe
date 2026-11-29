@@ -60,12 +60,13 @@ def browser_instance():
 @pytest.fixture
 def authed_page(browser_instance):
     context = browser_instance.new_context()
+    res = context.request.post(
+        f"{BASE_URL}/api/method/login",
+        form={"usr": MANAGER_USER, "pwd": MANAGER_PASS},
+    )
+    assert res.ok
+    context.add_init_script("localStorage.setItem('crm_setup_completed', '1')")
     pg = context.new_page()
-    pg.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
-    pg.fill("#login_email", MANAGER_USER)
-    pg.fill("#login_password", MANAGER_PASS)
-    pg.click("button.btn-login")
-    pg.wait_for_load_state("networkidle")
     yield pg
     context.close()
 

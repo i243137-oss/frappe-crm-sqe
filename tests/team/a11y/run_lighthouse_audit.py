@@ -41,12 +41,11 @@ def get_session_cookie_header() -> str:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         ctx = browser.new_context()
-        page = ctx.new_page()
-        page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
-        page.fill("#login_email", MANAGER_USER)
-        page.fill("#login_password", MANAGER_PASS)
-        page.click("button.btn-login")
-        page.wait_for_load_state("networkidle")
+        res = ctx.request.post(
+            f"{BASE_URL}/api/method/login",
+            form={"usr": MANAGER_USER, "pwd": MANAGER_PASS},
+        )
+        assert res.ok, f"Login failed: {res.status} {res.text()}"
         cookies = ctx.cookies()
         browser.close()
     return "; ".join(f"{c['name']}={c['value']}" for c in cookies)
