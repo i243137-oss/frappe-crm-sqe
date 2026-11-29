@@ -21,13 +21,17 @@ REPORTS_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", 
 
 
 def resolve_chrome_executable():
-    for candidate in [
+    import glob
+    candidates = [
         os.environ.get("CHROME_PATH"),
         shutil.which("google-chrome"),
         shutil.which("chromium"),
+        shutil.which("chromium-browser"),
         shutil.which("chrome"),
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    ]:
+    ]
+    candidates.extend(glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux/chrome")))
+    for candidate in candidates:
         if candidate and os.path.exists(candidate):
             return candidate
     return "google-chrome"
