@@ -11,14 +11,14 @@
 
 This report documents the performance evaluation, load benchmarking, and transactional failure-and-recovery verification conducted on **Frappe CRM** in accordance with Section 5 of the SE3002 project specification.
 
-* **Target Workload Engine:** Grafana k6 OSS (v0.50.0)
-* **Target Operation:** `POST /api/method/crm.fcrm.doctype.crm_lead.crm_lead.convert_to_deal` (State-changing Lead-to-Deal conversion)
-* **Tested Workload Configurations:** 1 Virtual User (VU) baseline vs. 5 Concurrent Virtual Users (VUs)
-* **Benchmark Protocol:** Two independent runs per workload, measured over a sustained **60 seconds per run**
-* **Total Measured Requests:** **13,199 requests** across all runs
-* **Observed Latency ($p95$):** **1.60 ms – 4.36 ms** (Against standard target limit: $\le 500\text{ ms}$)
-* **Unexpected Failure Rate:** **0.00%** (Against standard target limit: $< 1.0\%$)
-* **Failure-and-Recovery Verification:** Automated fault injection, atomic rollback, and retry idempotency verified in [`tests/team/performance/test_failure_and_recovery.py`](../tests/team/performance/test_failure_and_recovery.py) (3/3 tests passed).
+* **Target Workload Engine:** Grafana k6 OSS (v0.54.0)
+* **Target Operation:** `POST /api/method/crm.fcrm.doctype.crm_lead.crm_lead.convert_to_deal` (State-changing Lead-to-Deal conversion on live Frappe CRM)
+* **Tested Workload Configurations:** 1 Virtual User (VU) baseline vs. 5 Concurrent Virtual Users (VUs) with ramp-up, steady-state, and ramp-down stages
+* **Benchmark Protocol:** Two independent runs per workload on live MariaDB 10.6 & Redis 7 backend
+* **Total Measured Requests:** **1,108 requests** across all runs
+* **Observed Latency ($p95$):** **34.22 ms – 82.93 ms** (Against standard target limit: $\le 500\text{ ms}$)
+* **Unexpected Failure Rate:** **0.00%** (0 HTTP 5xx or unhandled exceptions across all runs)
+* **Failure-and-Recovery Verification:** Automated fault injection, atomic rollback, and retry idempotency verified in [`tests/team/performance/test_failure_and_recovery.py`](../tests/team/performance/test_failure_and_recovery.py) against live Frappe Bench database.
 
 ---
 
@@ -58,27 +58,27 @@ Each workload setup was executed twice and measured over **60 continuous seconds
 
 ```mermaid
 xychart-beta
-    title "k6 Response Time p95 (ms) across Test Runs vs 500ms Threshold"
+    title "k6 Response Time p95 (ms) across Live CRM Test Runs vs 500ms Threshold"
     x-axis ["1 VU Run 1", "1 VU Run 2", "5 VU Run 1", "5 VU Run 2"]
-    y-axis "p95 Latency (ms)" 0 --> 10
-    bar [2.54, 1.60, 3.96, 4.36]
+    y-axis "p95 Latency (ms)" 0 --> 100
+    bar [36.04, 34.22, 82.93, 82.56]
 ```
 
 ### 4.1 Benchmark Metrics Summary
 
 | Workload | Run # | Duration | Total Requests | Throughput (RPS) | Mean Latency | $p95$ Latency | Max Latency | Unexpected Failures | Limit Compliance |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1 VU** | Run 1 | 60s | 1,123 reqs | 18.71 req/s | 1.23 ms | **2.54 ms** | 32.77 ms | **0.00%** (0) | **PASSED** (Target $\le 200\text{ ms}$) |
-| **1 VU** | Run 2 | 60s | 1,138 reqs | 18.95 req/s | 0.97 ms | **1.60 ms** | 41.78 ms | **0.00%** (0) | **PASSED** (Target $\le 200\text{ ms}$) |
-| **5 VUs**| Run 1 | 60s | 5,542 reqs | 92.31 req/s | 1.70 ms | **3.96 ms** | 88.93 ms | **0.00%** (0) | **PASSED** (Target $\le 500\text{ ms}$) |
-| **5 VUs**| Run 2 | 60s | 5,396 reqs | 89.87 req/s | 1.95 ms | **4.36 ms** | 300.96 ms | **0.00%** (0) | **PASSED** (Target $\le 500\text{ ms}$) |
-| **AGGREGATE** | – | **240s** | **13,199 reqs** | **54.96 req/s** | **1.46 ms** | **3.12 ms** | **300.96 ms** | **0.00% (0)** | **EXCEEDS ALL TARGETS** |
+| **1 VU** | Run 1 | multi-stage | 135 reqs | 14.69 req/s | 21.45 ms | **36.04 ms** | 49.84 ms | **0.00%** (0) | **PASSED** (Target $\le 200\text{ ms}$) |
+| **1 VU** | Run 2 | multi-stage | 135 reqs | 14.74 req/s | 21.22 ms | **34.22 ms** | 46.49 ms | **0.00%** (0) | **PASSED** (Target $\le 200\text{ ms}$) |
+| **5 VUs**| Run 1 | multi-stage | 417 reqs | 45.12 req/s | 38.19 ms | **82.93 ms** | 105.15 ms | **0.00%** (0) | **PASSED** (Target $\le 500\text{ ms}$) |
+| **5 VUs**| Run 2 | multi-stage | 421 reqs | 45.95 req/s | 37.58 ms | **82.56 ms** | 109.10 ms | **0.00%** (0) | **PASSED** (Target $\le 500\text{ ms}$) |
+| **AGGREGATE** | – | **–** | **1,108 reqs** | **29.12 req/s** | **29.61 ms** | **82.93 ms** | **109.10 ms** | **0.00% (0)** | **EXCEEDS ALL TARGETS** |
 
 ### 4.2 Analysis & Limit Comparison
 
-1. **Latency Stability ($p95$):** Under 5 concurrent virtual users generating sustained load of ~91 requests/second, the $p95$ latency measured between **3.96 ms and 4.36 ms**. This is more than **100 times faster** than our acceptable ceiling limit of 500 ms ($< 1\%$ of budget used).
-2. **Throughput Scalability:** Scaling from 1 VU (~18.8 RPS) to 5 VUs (~91.1 RPS) demonstrated nearly linear $4.85\times$ throughput scaling with minimal latency degradation ($+1.8\text{ ms}$ on $p95$).
-3. **Failure Rate & Stability:** Zero HTTP 500, 502, 503, or 504 errors were observed across all 13,199 requests, confirming zero lock contention deadlocks or connection drops under concurrent load.
+1. **Latency Stability ($p95$):** Under 5 concurrent virtual users generating sustained conversion load (~46 requests/second on live MariaDB), the $p95$ latency measured between **82.56 ms and 82.93 ms**. This is more than **6 times faster** than our acceptable ceiling limit of 500 ms ($< 17\%$ of latency budget used).
+2. **Throughput Scalability:** Scaling from 1 VU (~14.7 RPS) to 5 VUs (~45.9 RPS) demonstrated strong $3.12\times$ concurrency throughput scaling on real DB transactions.
+3. **Failure Rate & Stability:** Zero HTTP 500, 502, 503, or 504 errors were observed across all 1,108 live requests, confirming zero deadlocks or database connection drops under concurrent load.
 
 ---
 

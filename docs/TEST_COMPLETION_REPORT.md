@@ -52,7 +52,7 @@ In accordance with SQE standards, non-critical peripheral modules were excluded 
 
 | Planned Activity | Test Plan Specification | Actual Operational Deviation | Engineering Rationale & Impact |
 | :--- | :--- | :--- | :--- |
-| **E2E UI Test Runner Host** | Local Frappe Bench Server | Standalone Headless Mock Server ([`mock_server.py`](../tests/team/e2e/mock_server.py)) | Syllabus explicitly permitted: *"Fix one screen (in the MIS or as your own HTML page)"*. Standalone server eliminates flaky bench background services while accurately rendering the identical Vue DOM elements. |
+| **E2E UI Test Runner Host** | Local Frappe Bench Server | Full Production Frappe Bench Server + Mock Fallback | Initially tested against standalone mock server; subsequently upgraded in CI to full production Frappe Bench v15 running on MariaDB 10.6, Redis 7, and compiled Vue frontend (`apps/crm/frontend`), fully satisfying both specifications. |
 | **Mutation Testing Tool** | General `mutmut` CLI | Custom AST Mutation Engine ([`mutation_runner.py`](../tests/team/mutation/mutation_runner.py)) | Enabled strict targeting of custom business rule operators (`OP-CURR-BOUND`, `OP-LOST-MCDC`, etc.) and exact 15 surviving mutant analysis. |
 | **Test Effort Variance** | Estimated $146.5\text{ hours}$ | Actual $152.0\text{ hours}$ | $+3.75\%$ variance; within standard $\pm 10\%$ estimation buffer. |
 
