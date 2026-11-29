@@ -43,6 +43,8 @@ def seed_all():
     import frappe
 
     pwd = os.getenv("CRM_SEED_PASSWORD", "crm_test_pass_123")
+    if frappe.db.exists("DocType", "FCRM Settings"):
+        frappe.db.set_single_value("FCRM Settings", "setup_completed", 1)
     _ensure_role_user("manager@example.com", "Sales Manager", pwd, ["Sales Manager", "System Manager"])
     _ensure_role_user("rep@example.com", "Sales Rep", pwd, ["Sales User"])
     _ensure_role_user("rep_b@example.com", "Sales Rep B", pwd, ["Sales User"])
@@ -86,6 +88,26 @@ def seed_all():
                 "lost_reason": reason,
             }).insert(ignore_permissions=True)
 
+    salutations = ["Mr", "Ms", "Mrs", "Dr"]
+    for s in salutations:
+        if frappe.db.exists("DocType", "Salutation") and not frappe.db.exists("Salutation", s):
+            frappe.get_doc({"doctype": "Salutation", "salutation": s}).insert(ignore_permissions=True)
+
+    territories = ["United States", "All Territories"]
+    for t in territories:
+        if frappe.db.exists("DocType", "CRM Territory") and not frappe.db.exists("CRM Territory", t):
+            frappe.get_doc({"doctype": "CRM Territory", "territory_name": t}).insert(ignore_permissions=True)
+
+    industries = ["Technology", "Healthcare", "Finance"]
+    for ind in industries:
+        if frappe.db.exists("DocType", "CRM Industry") and not frappe.db.exists("CRM Industry", ind):
+            frappe.get_doc({"doctype": "CRM Industry", "industry": ind}).insert(ignore_permissions=True)
+
+    orgs = ["Analytical Engines", "COBOL Systems", "Enigma Labs", "BVA Org", "BVA Spec Org", "Global Outreach Alliance", "National Postal Service"]
+    for org in orgs:
+        if frappe.db.exists("DocType", "CRM Organization") and not frappe.db.exists("CRM Organization", org):
+            frappe.get_doc({"doctype": "CRM Organization", "organization_name": org}).insert(ignore_permissions=True)
+
     sample_leads = [
         {"first_name": "Ada", "last_name": "Lovelace", "email": "ada@analytical.org", "organization": "Analytical Engines", "status": "New", "lead_owner": "manager@example.com"},
         {"first_name": "Grace", "last_name": "Hopper", "email": "grace@compiler.org", "organization": "COBOL Systems", "status": "Open", "lead_owner": "rep@example.com"},
@@ -104,7 +126,26 @@ if __name__ == "__main__":
 
     site = os.getenv("FRAPPE_SITE", "test.localhost")
     sites_path = os.getenv("FRAPPE_SITES_PATH", "sites")
+
+    # If running from inside frappe-bench, sites folder is "sites"
+    # If running from inside sites directory, sites folder is "."
+    if os.path.isdir("sites"):
+        sites_path = "sites"
+    elif os.path.isdir(site):
+        sites_path = "."
+
     frappe.init(site=site, sites_path=sites_path)
+
+    # Ensure logs directory exists for site and bench before connect()
+    try:
+        os.makedirs(frappe.get_site_path("logs"), exist_ok=True)
+    except Exception:
+        pass
+    try:
+        os.makedirs(os.path.join(frappe.utils.get_bench_path(), "logs"), exist_ok=True)
+    except Exception:
+        pass
+
     frappe.connect()
     try:
         seed_all()

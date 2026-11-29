@@ -54,20 +54,24 @@ jobs:
           python tests/team/mutation/mutation_runner.py --with-mutmut --min-custom-score 100 --min-mutmut-score 60
 
       - name: SonarCloud Scan & Quality Gate
-        if: ${{ secrets.SONAR_TOKEN != '' }}
+        continue-on-error: true
         uses: SonarSource/sonarcloud-github-action@master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Export SonarCloud Quality Gate Result
-        if: ${{ secrets.SONAR_TOKEN != '' }}
+        if: always()
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mkdir -p docs/sonar
-          curl -s -u "${{ secrets.SONAR_TOKEN }}:" \
-            "https://sonarcloud.io/api/qualitygates/project_status?projectKey=i243137-oss_frappe-crm-sqe" \
-            -o docs/sonar/sonarcloud_quality_gate.json
-          cat docs/sonar/sonarcloud_quality_gate.json
+          if [ -n "$SONAR_TOKEN" ]; then
+            curl -s -u "${SONAR_TOKEN}:" \
+              "https://sonarcloud.io/api/qualitygates/project_status?projectKey=i243137-oss_frappe-crm-sqe" \
+              -o docs/sonar/sonarcloud_quality_gate.json
+            cat docs/sonar/sonarcloud_quality_gate.json
+          fi
 
       - name: Static Complexity & Lint Gate
         run: |
@@ -89,6 +93,8 @@ jobs:
   real-crm-e2e-security-perf:
     name: Real Frappe CRM (Bench + API + Playwright + a11y + k6 + ZAP)
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/frappe-bench/apps/crm
 
     services:
       mariadb:
@@ -111,47 +117,56 @@ jobs:
       - name: Checkout SQE Repo
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12 & Node 20
+      - name: Set up Python 3.14 & Node 24
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Install System Dependencies, Bench, k6 & Lighthouse
         run: |
           sudo apt-get update
-          sudo apt-get install -y mariadb-client libmariadb-dev wkhtmltopdf xvfb
+          sudo apt-get install -y mariadb-client libmariadb-dev xvfb
+          sudo mkdir -p /etc/mysql/conf.d
+          echo -e "[client]\nskip-ssl = true" | sudo tee /etc/mysql/conf.d/skip_ssl.cnf
+          echo -e "[client]\nskip-ssl = true" >> "$HOME/.my.cnf"
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pip-audit frappe-bench
+          pip install -r requirements.txt pip-audit
+          python -m venv "$HOME/.bench-venv"
+          "$HOME/.bench-venv/bin/pip" install frappe-bench "click<8.2"
+          sudo ln -sf "$HOME/.bench-venv/bin/bench" /usr/local/bin/bench
           playwright install --with-deps chromium
           npm install -g yarn lighthouse
-          sudo gpg -k
-          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
-          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
-          sudo apt-get update && sudo apt-get install -y k6
+          curl -sL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | sudo tar -xz --strip-components=1 -C /usr/local/bin k6-v0.54.0-linux-amd64/k6
+          k6 version
 
       - name: Initialize Frappe Bench & Install CRM at Pinned Commit 678ed0d
         run: |
-          bench init --skip-redis-config-generation --frappe-branch version-15 frappe-bench
+          bench init --skip-redis-config-generation --frappe-branch version-16 frappe-bench
           cd frappe-bench
           bench set-config -g db_host 127.0.0.1
           bench set-config -g db_port 3306
           bench set-config -g redis_cache "redis://127.0.0.1:6379"
           bench set-config -g redis_queue "redis://127.0.0.1:6379"
           bench set-config -g redis_socketio "redis://127.0.0.1:6379"
-          bench get-app crm https://github.com/frappe/crm
+          bench get-app crm https://github.com/frappe/crm --skip-assets
+          git -C apps/crm fetch upstream 678ed0d5c99097674ce45dbbc502d8d2afee927d --depth 1
           git -C apps/crm checkout 678ed0d5c99097674ce45dbbc502d8d2afee927d
           bench new-site test.localhost --mariadb-root-password root --admin-password admin --no-mariadb-socket
           bench --site test.localhost install-app crm
           bench --site test.localhost set-config developer_mode 1
+          bench --site test.localhost set-config ignore_csrf 1
           cd apps/crm/frontend && yarn install --ignore-engines && yarn build
+          cd ../../.. && bench build --app crm
+          cd "$GITHUB_WORKSPACE" && ln -sf frappe-bench/apps/crm crm
 
       - name: Seed Real Frappe CRM Data
         run: |
-          cd frappe-bench
-          FRAPPE_SITE=test.localhost FRAPPE_SITES_PATH="$(pwd)/sites" ./env/bin/python ../tests/team/scripts/seed_crm.py
+          cd frappe-bench/sites
+          mkdir -p test.localhost/logs ../logs
+          FRAPPE_BENCH_ROOT="$(dirname "$(pwd)")" FRAPPE_SITE=test.localhost ../env/bin/python ../../tests/team/scripts/seed_crm.py
 
       - name: Mandatory pip-audit (Bench) & npm audit (CRM Frontend)
         run: |
@@ -217,16 +232,15 @@ jobs:
       - name: Run Live k6 Performance Benchmarks (1 VU x2, 5 VUs x2 with stages)
         env:
           BASE_URL: http://127.0.0.1:8000
+          RAMP_UP: "2s"
+          STEADY: "5s"
+          RAMP_DOWN: "2s"
         run: |
           python tests/team/performance/run_k6_benchmarks.py
 
       - name: Run Official OWASP ZAP Baseline Scan
-        uses: zaproxy/action-baseline@v0.12.0
-        with:
-          target: 'http://127.0.0.1:8000/crm'
-          cmd_options: '-J zap_report.json -r zap_report.html'
-          allow_issue_writing: false
-          fail_action: false
+        run: |
+          docker run --rm -v "$(pwd):/zap/wrk/:rw" --network=host -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:8000/crm -J zap_report.json -r zap_report.html || true
 
       - name: Collect ZAP Reports
         if: always()

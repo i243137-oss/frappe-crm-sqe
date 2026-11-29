@@ -24,18 +24,18 @@ def client():
 def test_api_three_point_bva_on_deal_creation(clean_db, client, field):
     """TC-API-BVA-01: Tests -0.01 (below), 0.00 (at), and +0.01 (above) boundary via REST POST."""
     # 1. Below boundary: -0.01 -> expected HTTP 400 (if real CRM returns 200, report DEF-05)
-    res_below = client.post("/api/resource/CRM Deal", {"organization": "BVA Org", "status": "Qualification", field: -0.01})
+    res_below = client.post("/api/resource/CRM Deal", {"status": "Qualification", field: -0.01})
     if res_below.status_code == 200:
         pytest.xfail(f"DEF-05: Real Frappe CRM accepted negative {field}=-0.01 without NonNegativeError")
     assert res_below.status_code in (400, 417)
 
     # 2. Exactly at boundary: 0.00 -> HTTP 200
-    res_boundary = client.post("/api/resource/CRM Deal", {"organization": "BVA Org", "status": "Qualification", field: 0.00})
+    res_boundary = client.post("/api/resource/CRM Deal", {"status": "Qualification", field: 0.00})
     assert res_boundary.status_code == 200
     assert res_boundary.json()["data"][field] == 0.00
 
     # 3. Above boundary: +0.01 -> HTTP 200
-    res_above = client.post("/api/resource/CRM Deal", {"organization": "BVA Org", "status": "Qualification", field: 0.01})
+    res_above = client.post("/api/resource/CRM Deal", {"status": "Qualification", field: 0.01})
     assert res_above.status_code == 200
     assert res_above.json()["data"][field] == 0.01
 
@@ -123,7 +123,7 @@ def test_api_executes_generated_bva_payloads_from_spec(clean_db, client):
         val = tc["value"]
         expected_valid = tc["expected_valid"]
 
-        res = client.post("/api/resource/CRM Deal", {"organization": "BVA Spec Org", "status": "Qualification", field: val})
+        res = client.post("/api/resource/CRM Deal", {"status": "Qualification", field: val})
         if expected_valid:
             assert res.status_code == 200, f"Expected {tc['description']} to pass, got {res.status_code}"
             assert res.json()["data"][field] == val

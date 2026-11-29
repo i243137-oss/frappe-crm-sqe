@@ -11,7 +11,9 @@ import json
 import os
 import shutil
 import subprocess
-from playwright.sync_api import sync_playwright
+import urllib.request
+import urllib.parse
+import http.cookiejar
 
 BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 MANAGER_USER = os.getenv("CRM_MANAGER_USER", "manager@example.com")
@@ -21,13 +23,17 @@ REPORTS_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", 
 
 
 def resolve_chrome_executable():
-    for candidate in [
+    import glob
+    candidates = [
         os.environ.get("CHROME_PATH"),
         shutil.which("google-chrome"),
         shutil.which("chromium"),
+        shutil.which("chromium-browser"),
         shutil.which("chrome"),
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    ]:
+    ]
+    candidates.extend(glob.glob(os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux/chrome")))
+    for candidate in candidates:
         if candidate and os.path.exists(candidate):
             return candidate
     return "google-chrome"
@@ -38,18 +44,13 @@ def resolve_lighthouse_cli():
 
 
 def get_session_cookie_header() -> str:
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        ctx = browser.new_context()
-        page = ctx.new_page()
-        page.goto(f"{BASE_URL}/login", wait_until="domcontentloaded")
-        page.fill("#login_email", MANAGER_USER)
-        page.fill("#login_password", MANAGER_PASS)
-        page.click("button.btn-login")
-        page.wait_for_load_state("networkidle")
-        cookies = ctx.cookies()
-        browser.close()
-    return "; ".join(f"{c['name']}={c['value']}" for c in cookies)
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    data = urllib.parse.urlencode({"usr": MANAGER_USER, "pwd": MANAGER_PASS}).encode("utf-8")
+    req = urllib.request.Request(f"{BASE_URL}/api/method/login", data=data)
+    with opener.open(req) as resp:
+        cookies = [f"{c.name}={c.value}" for c in jar]
+        return "; ".join(cookies)
 
 
 def run_audit_for_url(url: str, output_base: str, cookie_header: str) -> dict:
