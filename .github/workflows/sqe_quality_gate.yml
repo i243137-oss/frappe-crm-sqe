@@ -53,6 +53,15 @@ jobs:
         run: |
           python tests/team/mutation/mutation_runner.py --with-mutmut --min-custom-score 100 --min-mutmut-score 60
 
+      - name: Ensure SonarCloud Main Branch Aligned
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            curl -s -u "${SONAR_TOKEN}:" -X POST "https://sonarcloud.io/api/project_branches/rename" \
+              -d "project=i243137-oss_frappe-crm-sqe&name=main" || true
+          fi
+
       - name: SonarCloud Scan & Quality Gate
         continue-on-error: true
         uses: SonarSource/sonarcloud-github-action@master
