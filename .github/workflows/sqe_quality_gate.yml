@@ -239,12 +239,8 @@ jobs:
           python tests/team/performance/run_k6_benchmarks.py
 
       - name: Run Official OWASP ZAP Baseline Scan
-        uses: zaproxy/action-baseline@v0.12.0
-        with:
-          target: 'http://127.0.0.1:8000/crm'
-          cmd_options: '-J zap_report.json -r zap_report.html'
-          allow_issue_writing: false
-          fail_action: false
+        run: |
+          docker run --rm -v "$(pwd):/zap/wrk/:rw" --network=host -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:8000/crm -J zap_report.json -r zap_report.html || true
 
       - name: Collect ZAP Reports
         if: always()
