@@ -74,8 +74,9 @@ frappe-crm-sqe/
 │   ├── a11y/                   # axe-core WCAG 2.1 AA automated tests
 │   ├── api/                    # REST/RPC API integration tests & cross-workflow tests
 │   ├── data/                   # Synthetic JSON test datasets & OpenAPI schemas
-│   ├── e2e/                    # Playwright browser automation & mock HTTP server
-│   ├── fixtures/               # Mock Frappe runtime environment & synthetic factories
+│   ├── e2e/                    # Playwright browser automation on live /crm SPA
+│   ├── fixtures/               # Test fixtures, factories & session helpers
+│   ├── scripts/                # Real CRM database seeding & reset automation
 │   ├── generator/              # OpenAPI synthetic test data generator
 │   ├── mutation/               # Targeted AST mutation testing runner
 │   ├── performance/            # k6 JavaScript load scripts & fault recovery tests
@@ -157,29 +158,35 @@ In adherence to SQE specification requirements (*"Document the commands for inst
   bench start
   # Production application runs at: http://localhost:8000
   ```
-- **Lightweight Test Harness UI (for isolated E2E and visual accessibility inspection):**
+- **Production Frappe Bench Environment (Full Stack / Live /crm SPA):**
   ```bash
-  python tests/team/e2e/mock_server.py
-  # Harness UI runs at: http://127.0.0.1:9123
+  cd frappe-bench
+  bench --site test.localhost serve --port 8000
+  # Live application runs at: http://localhost:8000/crm
   ```
 
-#### 2. Seeding Test Data
-To systematically synthesize and seed test fixtures (synthetic leads, deals, 3-point BVA, and equivalence partitions):
+#### 2. Seeding Real Test Data & Permissions
+To seed authenticated users (`manager@example.com`, `sales_rep@example.com`), DocTypes, settings, and initial records into the live database:
+```bash
+cd frappe-bench
+FRAPPE_SITE=test.localhost FRAPPE_SITES_PATH="$(pwd)/sites" ./env/bin/python ../tests/team/scripts/seed_crm.py
+```
+To generate dynamic OpenAPI 3.0 test payloads and 3-point boundary fixtures:
 ```bash
 python tests/team/generator/data_generator.py
 # Generates structured OpenAPI test fixtures in: tests/team/data/generated_api_payloads.json
 ```
 
 #### 3. Resetting Test Data Between Runs
-- **Frappe Bench Database Reset:**
+- **Automated Database Reset Script:**
   ```bash
-  bench --site crm.localhost reinstall --yes
-  bench --site crm.localhost migrate
+  bash tests/team/scripts/reset_crm.sh test.localhost
   ```
-- **Automated Test Environment Reset:**
-  Every test run automatically resets database tables and session state between tests via `autouse=True` fixtures in `tests/team/fixtures/mock_frappe.py`:
+- **Frappe Bench Database Reinstallation (Clean Slate):**
   ```bash
-  python -c "from tests.team.fixtures.mock_frappe import mock_db; mock_db.reset(); print('Database tables reset to initial state')"
+  cd frappe-bench
+  bench --site test.localhost reinstall --yes
+  bench --site test.localhost migrate
   ```
 
 ### Running Test Suites

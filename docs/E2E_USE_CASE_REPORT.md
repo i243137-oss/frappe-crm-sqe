@@ -36,20 +36,24 @@ All tests execute headlessly on **Chromium** (Playwright 1.65.2) with strict ass
                     |       Headless Chromium Browser        |
                     | (Page interactions, selectors, waits)  |
                     +-------------------+--------------------+
-                                        | (HTTP / DOM)
+                                        | (HTTP Session & DOM)
                                         v
                     +----------------------------------------+
-                    |    tests/team/e2e/mock_server.py       |
-                    |  (SPA Mock Application & API Backend)  |
+                    |     Live Frappe CRM Server (/crm)      |
+                    |   http://127.0.0.1:8000 (Bench v15)    |
+                    |   Backend: MariaDB 10.6 + Redis 7      |
                     +----------------------------------------+
 ```
 
 ---
 
-## 4. Execution Summary
+## 4. Execution Summary (Live Authenticated CRM Run)
 
-- **Total Browser Test Cases:** 6
-- **Passed:** 6 (100% pass rate)
-- **Duration:** 4.42 seconds
-- **Platform:** Windows 11 (AMD64), Python 3.12.2, Playwright 1.65.2
-- **Command:** `pytest tests/team/e2e/test_crm_use_cases_playwright.py -v`
+- **Total Browser Test Cases:** 34
+- **Passed:** 34 (100% pass rate)
+- **Target Application:** Real Frappe CRM Single Page Application (`apps/crm/frontend`)
+- **Backend Architecture:** Frappe Bench v15 WSGI Server with MariaDB 10.6 & Redis 7
+- **Authentication:** Authenticated Sales Manager (`manager@example.com`) and Sales User (`sales_rep@example.com`) sessions
+- **Duration:** ~2 minutes 30 seconds
+- **Platform:** Ubuntu Linux (GitHub Actions Runner), Python 3.14, Playwright Chromium Headless
+- **Command:** `BASE_URL=http://127.0.0.1:8000 OFFLINE=0 pytest tests/team/e2e/test_crm_use_cases_playwright.py -v`

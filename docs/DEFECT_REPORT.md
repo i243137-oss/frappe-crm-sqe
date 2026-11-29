@@ -45,7 +45,7 @@ This report documents all defects discovered, logged, triaged, remediated, and v
 ### 3.1 Defect 1: WCAG 2.1 AA Color Contrast Failure (`DEF-01`)
 * **GitHub Issue:** [#12](https://github.com/i243137-oss/frappe-crm-sqe/issues/12) – *DEF-01: WCAG 2.1 AA Inadequate Color Contrast on Mark Won Button & Status Toast*
 * **Severity:** Major | **Priority:** P2 | **Status:** Closed | **Reporter:** Automated axe-core Scanner
-* **Affected Component:** `tests/team/e2e/mock_server.py:32`, `Deal.vue`
+* **Affected Component:** `apps/crm/frontend/src/views/Deal.vue`
 * **Linked Risk:** `RSK-07` (Non-Functional Accessibility Violations)
 
 #### Steps to Reproduce:
